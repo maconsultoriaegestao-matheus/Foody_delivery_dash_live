@@ -95,8 +95,9 @@ async function carregar() {
 function porEntregador() {
   const M = {};
   for (const r of A.res) {
-    const m = M[r.entregador] || (M[r.entregador] = { nome: r.entregador, dias: 0, entregas: 0, km: 0, valor_entregas: 0, diaria: 0, ajuste_minimo: 0, extras: 0, descontos: 0, total: 0, alertas: 0, em_aberto: 0, linhas: [] });
-    if (r.entregas > 0 || r.em_aberto > 0 || +r.diaria > 0) m.dias++;
+    const m = M[r.entregador] || (M[r.entregador] = { nome: r.entregador, dias: 0, entregas: 0, km: 0, valor_entregas: 0, diaria: 0, ajuste_minimo: 0, extras: 0, descontos: 0, total: 0, alertas: 0, em_aberto: 0, linhas: [], diarias: 0, turnos: new Set() });
+    if (r.entregas > 0 || r.em_aberto > 0 || +r.diaria > 0) { m.dias++; m.diarias += r.n_turnos > 1 ? +r.n_turnos : 1; }
+    if (r.turnos) for (const t of String(r.turnos).split(", ")) m.turnos.add(t);
     for (const k of ["entregas", "km", "valor_entregas", "diaria", "ajuste_minimo", "extras", "descontos", "total", "alertas", "em_aberto"]) m[k] += +(r[k] || 0);
     m.linhas.push(r);
   }
@@ -121,9 +122,9 @@ function desenhar() {
   est += `<button type="button" id="b_imp" ${E.length ? "" : "disabled"}>Imprimir</button>`;
   $("fx_estado").innerHTML = est;
 
-  $("fx_kpis").innerHTML = [["Entregadores", E.filter((m) => m.dias).length, MODO === "dia" ? (tot("em_aberto") && !fechado ? `trabalharam no dia · ${tot("em_aberto")} entregas em rota` : "trabalharam no dia") : `${tot("dias")} diárias na semana`],
+  $("fx_kpis").innerHTML = [["Entregadores", E.filter((m) => m.dias).length, MODO === "dia" ? (tot("em_aberto") && !fechado ? `trabalharam no dia · ${tot("em_aberto")} entregas em rota` : "trabalharam no dia") : `${tot("diarias")} diárias na semana`],
     ["Entregas", tot("entregas").toLocaleString("pt-BR"), `${nf(tot("km"), 0)} km no total`],
-    ["Por entrega", R$(tot("valor_entregas")), `diárias ${R$(tot("diaria"))}`],
+    ["Por entrega", R$(tot("valor_entregas")), `${tot("diarias")} diárias: ${R$(tot("diaria"))}`],
     ["Total a pagar", R$(totalGeral), tot("extras") || tot("descontos") ? `extras ${R$(tot("extras"))} · descontos ${R$(tot("descontos"))}` : "sem lançamentos"]]
     .map(([l, b, s]) => `<div class="kpi"><small>${l}</small><div class="big">${b}</div><div class="sub">${s}</div></div>`).join("");
 
@@ -139,8 +140,8 @@ function desenhar() {
   // tabela
   $("fx_tab").innerHTML = E.map((m) => {
     const id = encodeURIComponent(m.nome), ab = ABERTO.has(m.nome);
-    return `<tr><td><b>${esc(m.nome)}</b>${m.em_aberto && !fechado ? ` <span class="badge b-at" title="pedidos coletados ainda não concluídos: entram no valor quando concluídos">${m.em_aberto} em rota</span>` : ""}${m.alertas ? ` <span class="badge b-at" title="entregas com aviso">${m.alertas} aviso${m.alertas > 1 ? "s" : ""}</span>` : ""}</td>
-      <td>${m.dias}</td><td>${m.entregas}</td><td>${nf(m.km)}</td><td>${R$(m.diaria)}</td><td>${R$(m.valor_entregas)}</td>
+    return `<tr><td><b>${esc(m.nome)}</b>${m.turnos.size && MODO === "dia" ? ` <span class="badge b-ok" title="turnos trabalhados (uma diária por turno)">${esc([...m.turnos].join(" + "))}</span>` : ""}${m.em_aberto && !fechado ? ` <span class="badge b-at" title="pedidos coletados ainda não concluídos: entram no valor quando concluídos">${m.em_aberto} em rota</span>` : ""}${m.alertas ? ` <span class="badge b-at" title="entregas com aviso">${m.alertas} aviso${m.alertas > 1 ? "s" : ""}</span>` : ""}</td>
+      <td>${m.dias}${m.diarias > m.dias ? ` <span class="sm">(${m.diarias} diárias)</span>` : ""}</td><td>${m.entregas}</td><td>${nf(m.km)}</td><td>${R$(m.diaria)}</td><td>${R$(m.valor_entregas)}</td>
       <td>${m.ajuste_minimo ? R$(m.ajuste_minimo) : "–"}</td><td>${m.extras ? R$(m.extras) : "–"}</td><td>${m.descontos ? "−" + R$(m.descontos) : "–"}</td>
       <td><b>${R$(m.total)}</b></td>
       <td class="acoes"><button type="button" class="lnk" data-det="${id}" aria-expanded="${ab}">${ab ? "Fechar" : "Detalhes"}</button>${fechado ? "" : `<button type="button" class="lnk" data-lan="${id}">Lançar</button>`}</td></tr>
@@ -181,8 +182,8 @@ function duasVezes(b, txt, fn) {
 function detalhe(m) {
   const fechado = !!A.exato;
   const ents = A.ent.filter((e) => e.entregador === m.nome);
-  const dias = MODO === "sem" ? `<h3>Por dia</h3><div class="scroll"><table><thead><tr><th>Dia</th><th>Entregas</th><th>Km</th><th>Diária</th><th>Por entrega</th><th>Mínimo</th><th>Extras</th><th>Descontos</th><th>Total</th></tr></thead><tbody>
-    ${m.linhas.map((r) => `<tr><td>${DW[dowI(r.dia)]} ${br(r.dia)}</td><td>${r.entregas}</td><td>${nf(r.km)}</td><td>${R$(r.diaria)}</td><td>${R$(r.valor_entregas)}</td><td>${+r.ajuste_minimo ? R$(r.ajuste_minimo) : "–"}</td><td>${+r.extras ? R$(r.extras) : "–"}</td><td>${+r.descontos ? "−" + R$(r.descontos) : "–"}</td><td><b>${R$(r.total)}</b></td></tr>`).join("")}
+  const dias = MODO === "sem" ? `<h3>Por dia</h3><div class="scroll"><table><thead><tr><th>Dia</th><th>Turnos</th><th>Entregas</th><th>Km</th><th>Diária</th><th>Por entrega</th><th>Mínimo</th><th>Extras</th><th>Descontos</th><th>Total</th></tr></thead><tbody>
+    ${m.linhas.map((r) => `<tr><td>${DW[dowI(r.dia)]} ${br(r.dia)}</td><td>${esc(r.turnos || "–")}</td><td>${r.entregas}</td><td>${nf(r.km)}</td><td>${R$(r.diaria)}</td><td>${R$(r.valor_entregas)}</td><td>${+r.ajuste_minimo ? R$(r.ajuste_minimo) : "–"}</td><td>${+r.extras ? R$(r.extras) : "–"}</td><td>${+r.descontos ? "−" + R$(r.descontos) : "–"}</td><td><b>${R$(r.total)}</b></td></tr>`).join("")}
     </tbody></table></div>` : "";
   const lis = ents.map((e) => `<span class="${e.alerta ? "al" : ""}" title="${esc(e.alerta || "")}">${MODO === "sem" ? DW[dowI(e.dia)] + " " : ""}#${esc(e.numero || "?")} · ${hora(e.entregue_em)} · ${nf(e.km)} km · ${R$(e.valor)}${e.alerta ? " ⚠" : ""}</span>`).join("");
   const lanc = A.lanc.filter((l) => l.entregador === m.nome);
@@ -195,7 +196,8 @@ function detalhe(m) {
 function textoWA(m) {
   const per = A.ini === A.fim ? `${DW[dowI(A.ini)]} ${brA(A.ini)}` : `${br(A.ini)} a ${brA(A.fim)}`;
   const ln = [`*Fechamento · ${L.nome}*`, `Período: ${per}${A.exato ? "" : " (prévia)"}`, `Entregador: ${m.nome}`, ""];
-  if (MODO === "sem") ln.push(`Dias trabalhados: ${m.dias}`);
+  if (MODO === "sem") ln.push(`Dias trabalhados: ${m.dias}${m.diarias > m.dias ? ` (${m.diarias} diárias)` : ""}`);
+  if (m.turnos.size && MODO === "dia") ln.push(`Turnos: ${[...m.turnos].join(" e ")}`);
   ln.push(`Entregas: ${m.entregas} (${nf(m.km)} km)`, `Diárias: ${R$(m.diaria)}`, `Por entrega: ${R$(m.valor_entregas)}`);
   if (m.ajuste_minimo) ln.push(`Complemento do mínimo: ${R$(m.ajuste_minimo)}`);
   for (const l of A.lanc.filter((x) => x.entregador === m.nome))
@@ -209,7 +211,7 @@ function imprimir(E) {
   const st = A.exato ? `Fechado em ${quando(A.exato.fechado_em)}${A.exato.fechado_por_email ? " por " + esc(A.exato.fechado_por_email) : ""}` : "Prévia — período não fechado";
   const resumo = `<h1>Fechamento dos entregadores · ${esc(L.nome)}</h1><div>${per} · ${st}</div>
     <table style="width:100%;margin-top:10px"><thead><tr><th style="text-align:left">Entregador</th><th>Dias</th><th>Entregas</th><th>Km</th><th>Diárias</th><th>Por entrega</th><th>Mínimo</th><th>Extras</th><th>Descontos</th><th>Total</th></tr></thead><tbody>
-    ${E.map((m) => `<tr><td>${esc(m.nome)}</td><td>${m.dias}</td><td>${m.entregas}</td><td>${nf(m.km)}</td><td>${R$(m.diaria)}</td><td>${R$(m.valor_entregas)}</td><td>${R$(m.ajuste_minimo)}</td><td>${R$(m.extras)}</td><td>${R$(m.descontos)}</td><td><b>${R$(m.total)}</b></td></tr>`).join("")}
+    ${E.map((m) => `<tr><td>${esc(m.nome)}</td><td>${m.dias}${m.diarias > m.dias ? ` <span class="sm">(${m.diarias} diárias)</span>` : ""}</td><td>${m.entregas}</td><td>${nf(m.km)}</td><td>${R$(m.diaria)}</td><td>${R$(m.valor_entregas)}</td><td>${R$(m.ajuste_minimo)}</td><td>${R$(m.extras)}</td><td>${R$(m.descontos)}</td><td><b>${R$(m.total)}</b></td></tr>`).join("")}
     <tr><td><b>Total</b></td><td></td><td>${E.reduce((s, m) => s + m.entregas, 0)}</td><td></td><td></td><td></td><td></td><td></td><td></td><td><b>${R$(E.reduce((s, m) => s + m.total, 0))}</b></td></tr></tbody></table>`;
   const recibos = E.map((m) => `<div class="recibo"><h1>Recibo · ${esc(m.nome)}</h1><div>${esc(L.nome)} · ${per}${A.exato ? "" : " · prévia"}</div>
     <pre style="font:inherit;white-space:pre-wrap;margin:12px 0">${esc(textoWA(m).replace(/\*/g, ""))}</pre>
@@ -251,7 +253,7 @@ function txtSemana(r) {
   return it.length ? `<br><span class="sm">Por dia da semana:</span> ${it.join(" · ")}` : "";
 }
 function txtRegra(r) {
-  return `Diária <b>${R$(r.diaria)}</b> · distância: ${r.base_km === "raio" ? "raio (linha reta)" : "km de rota estimado"}${r.minimo_dia != null ? ` · mínimo <b>${R$(r.minimo_dia)}</b>/dia` : ""}${txtSemana(r)}<br>${txtFaixas(r.faixas)}`;
+  return `Diária <b>${R$(r.diaria)}</b>${r.diaria_por_turno ? " <b>por turno</b>" : ""} · distância: ${r.base_km === "raio" ? "raio (linha reta)" : "km de rota estimado"}${r.minimo_dia != null ? ` · mínimo <b>${R$(r.minimo_dia)}</b>/dia` : ""}${txtSemana(r)}<br>${txtFaixas(r.faixas)}`;
 }
 function linhasSemana(base) {
   const ds = (base && base.diaria_semana) || [], ms = (base && base.minimo_semana) || [];
@@ -292,7 +294,7 @@ function abrirRegra(base, data, titulo) {
   f.vigente_desde.value = data;
   $("d_regra").querySelector("h2").textContent = titulo;
   if (base) {
-    f.diaria.value = base.diaria; f.base_km.value = base.base_km; f.minimo_dia.value = base.minimo_dia ?? "";
+    f.diaria.value = base.diaria; f.por_turno.checked = !!base.diaria_por_turno; f.base_km.value = base.base_km; f.minimo_dia.value = base.minimo_dia ?? "";
     base.faixas.filter((x) => x.ate_km != null).forEach((x) => linhaFx(x.ate_km, x.valor));
     f.acima.value = (base.faixas.find((x) => x.ate_km == null) || {}).valor ?? "";
   } else [3, 5, 8].forEach((k) => linhaFx(k));
@@ -309,7 +311,7 @@ $("f_regra").onsubmit = async (e) => {
   const arr = (p) => { const v = [0, 1, 2, 3, 4, 5, 6].map((d) => (f[`${p}_${d}`].value === "" ? null : +f[`${p}_${d}`].value)); return v.some((x) => x != null) ? v : null; };
   msg(f, "Salvando…");
   const { error } = await sb().from("regras_pagamento").upsert({
-    diaria_semana: arr("d"), minimo_semana: arr("m"),
+    diaria_semana: arr("d"), minimo_semana: arr("m"), diaria_por_turno: f.por_turno.checked,
     loja_id: L.id, vigente_desde: f.vigente_desde.value, diaria: +f.diaria.value, base_km: f.base_km.value,
     minimo_dia: f.minimo_dia.value === "" ? null : +f.minimo_dia.value, faixas,
   }, { onConflict: "loja_id,vigente_desde" });

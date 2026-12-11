@@ -99,9 +99,13 @@ table.sem{width:100%}table.sem th{cursor:default;text-align:left}table.sem td{pa
   <label>Período<select id="f_per"><option value="7">Últimos 7 dias</option><option value="14">Últimos 14 dias</option><option value="30">Últimos 30 dias</option><option value="0" selected>Tudo</option></select></label>
   <label>Horário de abertura<select id="f_hora"><option value="all">Todos</option><option value="pico">Pico (19h–21h59)</option><option value="fora">Fora do pico</option></select></label>
   <label>Dia da semana<select id="f_dow"><option value="all">Todos</option><option value="fds">Sex–Dom</option><option value="util">Seg–Qui</option></select></label>
+  <label id="w_tur" hidden>Turno<select id="f_tur"><option value="all">Todos</option></select></label>
   <label>Motoboy<select id="f_mb"><option value="all">Todos</option></select></label>
  </div>
  <div class="kpis" id="kpis"></div>
+ <div id="w_cmp" hidden style="margin-top:18px"><h2 style="font-size:16px;margin:0 0 6px">Por turno</h2>
+  <div class="scroll"><table id="t_tur"><thead><tr><th>Turno</th><th>Pedidos</th><th>Pedidos/dia</th><th>Tempo total</th><th>No prazo</th><th>Até despacho</th><th>Trânsito</th><th>Motoboys/dia</th><th>Entregas/h</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" style="margin:6px 0 0">Pedido entra no turno pela hora de abertura; o motoboy, pela hora da coleta. Quem trabalha nos dois turnos conta em cada um.</p></div>
 </div></section>
 
 <section class="band"><div class="wrap grid2">
@@ -169,7 +173,7 @@ table.sem{width:100%}table.sem th{cursor:default;text-align:left}table.sem td{pa
  <div id="fx_alerta"></div>
  <div class="scroll"><table class="fx"><thead><tr><th>Entregador</th><th>Dias</th><th>Entregas</th><th>Km</th><th>Diárias</th><th>Por entrega</th><th>Mínimo</th><th>Extras</th><th>Descontos</th><th>Total</th><th></th></tr></thead>
   <tbody id="fx_tab"></tbody><tfoot id="fx_tot"></tfoot></table></div>
- <p class="note">Entra todo motoboy que coletou ao menos um pedido no dia (recebe a diária). Entregas são pagas quando concluídas (entregue ou finalizado); as que ainda estão em rota aparecem marcadas na prévia. Vale o dia operacional do pedido (vira às 05h). Cada entrega é paga pela própria distância até a loja, mesmo quando sai junto com outras na mesma viagem.</p>
+ <p class="note">Entra todo motoboy que coletou ao menos um pedido no dia (recebe a diária; com regra por turno, uma diária por turno em que coletou). Entregas são pagas quando concluídas (entregue ou finalizado); as que ainda estão em rota aparecem marcadas na prévia. Vale o dia operacional do pedido (vira às 05h). Cada entrega é paga pela própria distância até a loja, mesmo quando sai junto com outras na mesma viagem.</p>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap grid2">
@@ -182,6 +186,7 @@ table.sem{width:100%}table.sem th{cursor:default;text-align:left}table.sem td{pa
  <p class="full sm">A regra vale a partir da data de início. Dias já fechados não mudam. Para corrigir uma regra, salve outra com a mesma data de início.</p>
  <label>Vale a partir de<input type="date" name="vigente_desde" required></label>
  <label>Diária (R$ por dia trabalhado)<input type="number" name="diaria" min="0" step="0.01" required></label>
+ <label class="full"><input type="checkbox" name="por_turno"> Diária e mínimo <b>por turno</b> <span class="sm">(unidade com turnos, ex.: almoço e jantar: quem coleta nos dois turnos recebe duas diárias; o turno é a hora da coleta)</span></label>
  <fieldset class="full"><legend class="sm">Distância usada nas faixas</legend>
   <label><input type="radio" name="base_km" value="rota" checked> Km de rota estimado <span class="sm">(linha reta × 1,18 + 0,55, calibrado com o relatório da Foody)</span></label>
   <label><input type="radio" name="base_km" value="raio"> Raio <span class="sm">(distância em linha reta da loja até o cliente)</span></label>
@@ -229,14 +234,17 @@ function hideTip(){tip.style.opacity=0}
 function bindTips(svg){svg.querySelectorAll('[data-t]').forEach(n=>{n.addEventListener('mousemove',e=>showTip(e,n.dataset.t));n.addEventListener('mouseleave',hideTip)})}
 
 function filtered(){
- const per=+$('f_per').value,hora=$('f_hora').value,dow=$('f_dow').value,mb=$('f_mb').value;
+ const per=+$('f_per').value,hora=$('f_hora').value,dow=$('f_dow').value,mb=$('f_mb').value,tur=$('f_tur').value;
+ const okTur=t=>tur==='all'||t===tur;
  const dias=[...new Set(P.map(p=>p.dia))].sort();const corte=per?dias[Math.max(0,dias.length-per)]:dias[0];
  const okDia=d=>{if(d<corte)return false;if(dow==='all')return true;const w=new Date(d+'T12:00:00').getDay();return dow==='fds'?(w===5||w===6||w===0):(w>=1&&w<=4)};
  const okHora=h=>hora==='all'||(hora==='pico'?(h>=19&&h<=21):!(h>=19&&h<=21));
- const p=P.filter(o=>okDia(o.dia)&&okHora(o.hora)&&(mb==='all'||o.motoboy===mb));
- const v=V.filter(t=>okDia(t.dia)&&okHora(t.hora_saida)&&(mb==='all'||t.motoboy===mb));
- const j=J.filter(t=>okDia(t.dia)&&(mb==='all'||t.motoboy===mb));
- return{p,v,j};
+ const p=P.filter(o=>okDia(o.dia)&&okHora(o.hora)&&okTur(o.turno)&&(mb==='all'||o.motoboy===mb));
+ const v=V.filter(t=>okDia(t.dia)&&okHora(t.hora_saida)&&okTur(t.turno)&&(mb==='all'||t.motoboy===mb));
+ const j=J.filter(t=>okDia(t.dia)&&okTur(t.turno)&&(mb==='all'||t.motoboy===mb));
+ // comparação por turno: mesmos filtros, menos o de turno
+ const pa=P.filter(o=>okDia(o.dia)&&okHora(o.hora)&&(mb==='all'||o.motoboy===mb)),ja=J.filter(t=>okDia(t.dia)&&(mb==='all'||t.motoboy===mb));
+ return{p,v,j,pa,ja};
 }
 
 function bars(el,data,{fmt=f1,color='var(--ver)',every=1}={}){
@@ -287,9 +295,20 @@ function stack(el,data){
 function rows(el,data,fmtV){const mx=Math.max(1e-9,...data.map(d=>d.v||0));
  el.innerHTML=data.map(d=>`<div class="row"><span>${esc(d.label)}</span><span class="track"><i style="width:${((d.v||0)/mx*100).toFixed(1)}%"></i></span><span class="v">${fmtV(d)}</span></div>`).join('')}
 
+// tabela comparativa almoço × jantar (só lojas com turnos)
+function porTurno(pa,ja){
+ const ts=(LOJA&&LOJA.turnos)||[];$('w_cmp').hidden=!ts.length;if(!ts.length)return;
+ const nomes=[...ts.map(t=>t.nome),...(pa.some(o=>!o.turno)?[null]:[])];
+ document.querySelector('#t_tur tbody').innerHTML=nomes.map(tn=>{
+  const a=pa.filter(o=>o.turno===tn),js=ja.filter(t=>t.turno===tn),dd=new Set(a.map(o=>o.dia)).size||1,z=a.filter(o=>o.no_prazo!=null);
+  const dm=new Set(js.map(t=>t.dia)).size||1,h=js.reduce((s,t)=>s+t.horas,0),e=js.reduce((s,t)=>s+t.entregas,0);
+  return `<tr><td><b>${esc(tn||'Fora dos turnos')}</b></td><td>${a.length.toLocaleString('pt-BR')}</td><td>${f1(a.length/dd)}</td><td>${fmin(med(a.filter(o=>!o.x_total).map(o=>o.total)))}</td><td>${pct(z.length?z.filter(o=>o.no_prazo).length/z.length:null)}</td>
+   <td>${fmin(avg(a.filter(o=>!o.x_desp).map(o=>o.t1)))}</td><td>${fmin(avg(a.filter(o=>!o.motivo).map(o=>o.t3)))}</td><td>${f1(js.length/dm)}</td><td>${h?f1(e/h):'–'}</td></tr>`}).join('');
+}
 let sortK='eh',sortDir=-1;
 function render(){
- const{p,v,j}=filtered();const n=p.length;
+ const{p,v,j,pa,ja}=filtered();const n=p.length;
+ porTurno(pa,ja);
  const t1=p.filter(o=>!o.x_desp).map(o=>o.t1),t3=p.filter(o=>!o.motivo).map(o=>o.t3),tot=p.filter(o=>!o.x_total).map(o=>o.total);
  const prz=p.filter(o=>o.no_prazo!=null),np=prz.length?prz.filter(o=>o.no_prazo).length/prz.length:null;
  const val=p.filter(o=>!o.motivo).length/(n||1);
@@ -314,7 +333,7 @@ function render(){
  const vv=v.filter(t=>!t.suspeita),rv=k=>med(vv.filter(t=>(k>=4?t.pedidos>=4:t.pedidos===k)).map(t=>t.rota));
  $('n_viagem').textContent=`Valor à direita: tempo total mediano · % no prazo. Tempo de rua mediano por viagem: 1 pedido ${fmin(rv(1))}, 2 pedidos ${fmin(rv(2))}, 3 pedidos ${fmin(rv(3))}.`;
 
- const JD={};j.forEach(t=>{const d=JD[t.dia]||(JD[t.dia]={mb:0,h:0,e:0});d.mb++;d.h+=t.horas;d.e+=t.entregas});
+ const JD={};j.forEach(t=>{const d=JD[t.dia]||(JD[t.dia]={s:new Set(),mb:0,h:0,e:0});d.s.add(t.motoboy);d.mb=d.s.size;d.h+=t.horas;d.e+=t.entregas});
  const jd=Object.keys(JD).sort();
  bars($('c_mbdia'),jd.map(d=>({label:lab(d),v:JD[d].mb,tip:`${DOW[new Date(d+'T12:00:00').getDay()]} ${lab(d)}: ${JD[d].mb} motoboys · ${f1(JD[d].h)} h · ${JD[d].e} entregas`})),{color:'var(--ink)'});
  $('sub_mbdia').textContent=jd.length?`Média de ${f1(jd.reduce((s,d)=>s+JD[d].mb,0)/jd.length)} motoboys por dia. Conta quem fez pelo menos uma coleta.`:'';
@@ -341,21 +360,23 @@ function render(){
 }
 document.querySelectorAll('#t_rank th').forEach(th=>th.addEventListener('click',()=>{const k=th.dataset.k;sortDir=sortK===k?-sortDir:(k==='mb'?1:-1);sortK=k;
  document.querySelectorAll('#t_rank th').forEach(x=>x.removeAttribute('aria-sort'));th.setAttribute('aria-sort',sortDir>0?'ascending':'descending');render()}));
-['f_per','f_hora','f_dow','f_mb'].forEach(id=>$(id).addEventListener('change',render));
+['f_per','f_hora','f_dow','f_mb','f_tur'].forEach(id=>$(id).addEventListener('change',render));
 const MOTC={'baixa imediata':1,'baixa no retorno':2,'baixa em lote':3,'rápido demais':4,'trânsito > 60 min':5};
 let LOJA=null;
 async function carregar(){
  $('headline').textContent='Carregando dados…';
  const sb=Painel.sb,id=LOJA.id;
  const [ped,vg,jor]=await Promise.all([
-  Painel.tudo(()=>sb.from('v_dash_pedidos').select('dia,hora,entregador,t1,t2,t3,total,no_prazo,motivo_exclusao,excluir_despacho,excluir_total,nv,pos,km,valor,canal,viagem').eq('loja_id',id).order('dia').order('viagem').order('pos')),
-  Painel.tudo(()=>sb.from('v_dash_viagens').select('viagem,dia,motoboy,hora_saida,pedidos,rota,hiato,ocioso,suspeita').eq('loja_id',id).order('viagem')),
-  Painel.tudo(()=>sb.from('v_jornada').select('dia,entregador,entregas,viagens,horas_trabalhadas,horas_em_rota').eq('loja_id',id).order('dia').order('entregador'))]);
+  Painel.tudo(()=>sb.from('v_dash_pedidos').select('dia,hora,entregador,t1,t2,t3,total,no_prazo,motivo_exclusao,excluir_despacho,excluir_total,nv,pos,km,valor,canal,viagem,turno').eq('loja_id',id).order('dia').order('viagem').order('pos')),
+  Painel.tudo(()=>sb.from('v_dash_viagens').select('viagem,dia,motoboy,hora_saida,pedidos,rota,hiato,ocioso,suspeita,turno').eq('loja_id',id).order('viagem')),
+  Painel.tudo(()=>sb.from('v_jornada').select('dia,entregador,entregas,viagens,horas_trabalhadas,horas_em_rota,turno').eq('loja_id',id).order('dia').order('entregador'))]);
  const n=x=>x==null?null:+x;
  P=ped.map(r=>({dia:r.dia,hora:r.hora,motoboy:r.entregador,t1:n(r.t1),t2:n(r.t2),t3:n(r.t3),total:n(r.total),no_prazo:r.no_prazo==null?null:(r.no_prazo?1:0),
-  motivo:MOTC[r.motivo_exclusao]||0,x_desp:r.excluir_despacho?1:0,x_total:r.excluir_total?1:0,nv:r.nv,pos:r.pos,km:n(r.km),valor:n(r.valor),canal:r.canal,viagem:r.viagem}));
- V=vg.map(r=>({viagem:r.viagem,dia:r.dia,motoboy:r.motoboy,hora_saida:r.hora_saida,pedidos:r.pedidos,rota:n(r.rota),hiato:n(r.hiato),ocioso:n(r.ocioso),suspeita:r.suspeita?1:0}));
- J=jor.map(r=>({dia:r.dia,motoboy:r.entregador,entregas:r.entregas,viagens:r.viagens,horas:n(r.horas_trabalhadas)||0,rota:n(r.horas_em_rota)||0}));
+  motivo:MOTC[r.motivo_exclusao]||0,x_desp:r.excluir_despacho?1:0,x_total:r.excluir_total?1:0,nv:r.nv,pos:r.pos,km:n(r.km),valor:n(r.valor),canal:r.canal,viagem:r.viagem,turno:r.turno}));
+ V=vg.map(r=>({viagem:r.viagem,dia:r.dia,motoboy:r.motoboy,hora_saida:r.hora_saida,pedidos:r.pedidos,rota:n(r.rota),hiato:n(r.hiato),ocioso:n(r.ocioso),suspeita:r.suspeita?1:0,turno:r.turno}));
+ J=jor.map(r=>({dia:r.dia,motoboy:r.entregador,entregas:r.entregas,viagens:r.viagens,horas:n(r.horas_trabalhadas)||0,rota:n(r.horas_em_rota)||0,turno:r.turno}));
+ const ts=(LOJA.turnos||[]).map(t=>t.nome);$('w_tur').hidden=!ts.length;
+ $('f_tur').innerHTML='<option value="all">Todos</option>'+ts.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
  const mbs=[...new Set(P.map(o=>o.motoboy))].map(m=>[m,P.filter(o=>o.motoboy===m).length]).filter(x=>x[1]>=20).sort((a,b)=>b[1]-a[1]);
  $('f_mb').innerHTML='<option value="all">Todos</option>'+mbs.map(([m,c])=>`<option value="${esc(m)}">${esc(m)} (${c})</option>`).join('');
  if(!P.length){$('headline').textContent='Sem pedidos calculados para esta loja';$('lede').textContent='';return}
@@ -376,5 +397,5 @@ Painel.exigirLogin('Dashboard de entregas').then(async()=>{
 }).catch(falha);
 }
 </script>
-<script src="fechamento.js?v=20261127b"></script>
+<script src="fechamento.js?v=20261211a"></script>
 </body></html>
