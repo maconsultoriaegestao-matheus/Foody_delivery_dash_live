@@ -104,8 +104,8 @@ table.sem{width:100%}table.sem th{cursor:default;text-align:left}table.sem td{pa
  </div>
  <div class="kpis" id="kpis"></div>
  <div id="w_cmp" hidden style="margin-top:18px"><h2 style="font-size:16px;margin:0 0 6px">Por turno</h2>
-  <div class="scroll"><table id="t_tur"><thead><tr><th>Turno</th><th>Pedidos</th><th>Pedidos/dia</th><th>Tempo total</th><th>No prazo</th><th>Até despacho</th><th>Trânsito</th><th>Motoboys/dia</th><th>Entregas/h</th></tr></thead><tbody></tbody></table></div>
-  <p class="note" style="margin:6px 0 0">Pedido entra no turno pela hora de abertura; o motoboy, pela hora da coleta. Quem trabalha nos dois turnos conta em cada um.</p></div>
+  <div class="scroll"><table id="t_tur"><thead><tr><th>Turno</th><th>Pedidos</th><th>Pedidos/dia</th><th>Vendas</th><th>Vendas/dia</th><th>Tíquete médio</th><th>Tempo total</th><th>No prazo</th><th>Até despacho</th><th>Trânsito</th><th>Motoboys/dia</th><th>Entregas/h</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" style="margin:6px 0 0">Vendas = valor dos pedidos calculados no dashboard (sem cancelados). Pedido entra no turno pela hora de abertura; o motoboy, pela hora da coleta. Quem trabalha nos dois turnos conta em cada um.</p></div>
 </div></section>
 
 <section class="band"><div class="wrap grid2">
@@ -225,6 +225,7 @@ const avg=a=>{a=a.filter(x=>x!=null);return a.length?a.reduce((s,x)=>s+x,0)/a.le
 const f1=x=>x==null?'–':x.toFixed(1).replace('.',',');
 const fmin=x=>x==null?'–':f1(x)+' min';const kmin=x=>x==null?'–':f1(x)+'<u>min</u>';
 const pct=x=>x==null?'–':Math.round(x*100)+'%';
+const brl=x=>x==null||!isFinite(x)?'–':x.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const MOT=['','Baixa imediata','Baixa no retorno','Baixa em lote','Rápido demais (>45 km/h)','Trânsito > 60 min'];
 const DOW=['dom','seg','ter','qua','qui','sex','sáb'];
 let P=[],V=[],J=[];
@@ -301,8 +302,8 @@ function porTurno(pa,ja){
  const nomes=[...ts.map(t=>t.nome),...(pa.some(o=>!o.turno)?[null]:[])];
  document.querySelector('#t_tur tbody').innerHTML=nomes.map(tn=>{
   const a=pa.filter(o=>o.turno===tn),js=ja.filter(t=>t.turno===tn),dd=new Set(a.map(o=>o.dia)).size||1,z=a.filter(o=>o.no_prazo!=null);
-  const dm=new Set(js.map(t=>t.dia)).size||1,h=js.reduce((s,t)=>s+t.horas,0),e=js.reduce((s,t)=>s+t.entregas,0);
-  return `<tr><td><b>${esc(tn||'Fora dos turnos')}</b></td><td>${a.length.toLocaleString('pt-BR')}</td><td>${f1(a.length/dd)}</td><td>${fmin(med(a.filter(o=>!o.x_total).map(o=>o.total)))}</td><td>${pct(z.length?z.filter(o=>o.no_prazo).length/z.length:null)}</td>
+  const vt=a.reduce((s,o)=>s+(o.valor||0),0),dm=new Set(js.map(t=>t.dia)).size||1,h=js.reduce((s,t)=>s+t.horas,0),e=js.reduce((s,t)=>s+t.entregas,0);
+  return `<tr><td><b>${esc(tn||'Fora dos turnos')}</b></td><td>${a.length.toLocaleString('pt-BR')}</td><td>${f1(a.length/dd)}</td><td>${brl(vt)}</td><td>${brl(vt/dd)}</td><td>${a.length?brl(vt/a.length):'–'}</td><td>${fmin(med(a.filter(o=>!o.x_total).map(o=>o.total)))}</td><td>${pct(z.length?z.filter(o=>o.no_prazo).length/z.length:null)}</td>
    <td>${fmin(avg(a.filter(o=>!o.x_desp).map(o=>o.t1)))}</td><td>${fmin(avg(a.filter(o=>!o.motivo).map(o=>o.t3)))}</td><td>${f1(js.length/dm)}</td><td>${h?f1(e/h):'–'}</td></tr>`}).join('');
 }
 let sortK='eh',sortDir=-1;

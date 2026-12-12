@@ -54,6 +54,7 @@ a.inicio{display:inline-flex;align-items:center;gap:6px;font:inherit;font-weight
 .metas{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;padding:12px max(2vw,14px) 0}
 .alvo{background:var(--panel);border-radius:10px;padding:10px 14px}.alvo .l{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:15px;color:var(--mute)}.alvo .l b{font-family:"Barlow Condensed",sans-serif;font-size:30px;color:var(--ink)}
 .alvo .tr{height:12px;border-radius:6px;background:var(--line);margin-top:6px;overflow:hidden}.alvo .tr i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--acc),var(--warn))}.alvo.ok .tr i{background:var(--ok)}
+.alvo .tu{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px;font-size:15px;color:var(--mute)}.alvo .tu b{color:var(--ink)}.alvo .tu .at b{color:var(--acc)}
 #festa{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(27,13,32,.8)}#festa canvas{position:absolute;inset:0;width:100%;height:100%}
 #festa .msg{position:relative;text-align:center;padding:24px 36px;border-radius:18px;background:var(--paper);color:var(--dark);box-shadow:0 20px 60px rgba(0,0,0,.5)}
 #festa .msg b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:clamp(44px,7vw,110px);line-height:1;color:var(--acc)}#festa .msg span{display:block;font-size:clamp(20px,2.4vw,34px);margin-top:8px}
@@ -215,6 +216,9 @@ function renderFila(){
   <div class="prox">${FILA.slice(1,8).map((f,i)=>`<div class="it"><span class="p">${i+2}º</span><b>${esc(f.entregador)}</b><span>${t(f)} min</span></div>`).join('')}${FILA.length>8?`<div class="it"><span>+${FILA.length-8}</span></div>`:''}</div>`;
 }
 // turno atual da unidade (Configurações → Turnos). Horários no fuso de Brasília; antes das 05h pertence ao dia operacional anterior.
+// nome do turno pela hora do dia (fuso de Brasília), início e fim inclusivos no minuto; igual à função turno_de do banco
+function turnoDoPedido(t,ts){const hm=new Date(t).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ for(const x of ts){if(!x.inicio||!x.fim)continue;if(x.inicio<=x.fim?(hm>=x.inicio&&hm<=x.fim):(hm>=x.inicio||hm<=x.fim))return x.nome}return null}
 function turnoAtual(now){
  const ts=(LOJA&&LOJA.turnos)||[];if(!ts.length)return null;
  const dia=Painel.diaOperacional(),em=(hm)=>{let t=new Date(`${dia}T${hm}:00-03:00`).getTime();if(hm<'05:00')t+=86400000;return t};
@@ -302,9 +306,13 @@ function render(){
  const dsem=new Date(hoje+'T12:00:00').getDay(),mHoje=METAS.find(m=>m.dia_semana===dsem)||{};
  const vDia=T?Object.values(viagens(diaTodo.filter(o=>!fora.has(o.uid)))).flat().filter(v=>v.fim).length:vFeitas;
  const vendas=diaTodo.reduce((a,o)=>a+(o.val||0),0),mv=+mHoje.meta_vendas||0,mt=+mHoje.meta_viagens||0;
- const barra=(rot,txt,at,me)=>{const pc=Math.min(100,at/me*100);return `<div class="alvo ${at>=me?'ok':''}"><div class="l"><span>${rot}</span><span><b>${txt}</b> ${at>=me?'· meta batida!':'· '+Math.round(pc)+'%'}</span></div><div class="tr"><i style="width:${pc.toFixed(1)}%"></i></div></div>`};
- $('metasbar').innerHTML=(mv?barra('Vendas do dia',`${brl(vendas)} / ${brl(mv)}`,vendas,mv):'')+(mt?barra('Viagens do dia',`${vDia} / ${mt}`,vDia,mt):'');
- $('metasbar').hidden=!(mv||mt);
+ // vendas por turno (pela hora de abertura do pedido); a meta continua sendo do dia
+ const ts=(LOJA.turnos||[]),tu=ts.length?(()=>{const v={};ts.forEach(t=>v[t.nome]=0);let f=0;diaTodo.forEach(o=>{const n=turnoDoPedido(o.ab,ts);if(n==null)f+=o.val||0;else v[n]+=o.val||0});
+  return `<div class="tu">${ts.map(t=>`<span class="${T&&!T.fora&&T.nome===t.nome?'at':''}">${esc(t.nome)} <b>${brl(v[t.nome])}</b></span>`).join('')}${f?`<span>fora dos turnos <b>${brl(f)}</b></span>`:''}</div>`})():'';
+ const barra=(rot,txt,at,me,extra='')=>{const pc=Math.min(100,at/me*100);return `<div class="alvo ${at>=me?'ok':''}"><div class="l"><span>${rot}</span><span><b>${txt}</b> ${at>=me?'· meta batida!':'· '+Math.round(pc)+'%'}</span></div><div class="tr"><i style="width:${pc.toFixed(1)}%"></i></div>${extra}</div>`};
+ const semMeta=tu&&!mv?`<div class="alvo"><div class="l"><span>Vendas do dia</span><span><b>${brl(vendas)}</b></span></div>${tu}</div>`:'';
+ $('metasbar').innerHTML=(mv?barra('Vendas do dia',`${brl(vendas)} / ${brl(mv)}`,vendas,mv,tu):semMeta)+(mt?barra('Viagens do dia',`${vDia} / ${mt}`,vDia,mt):'');
+ $('metasbar').hidden=!(mv||mt||semMeta);
  checarMeta('vendas',vendas,mv,'META DE VENDAS BATIDA!',`${brl(vendas)} vendidos hoje`);
  checarMeta('viagens',vDia,mt,'META DE VIAGENS BATIDA!',`${vDia} viagens concluídas hoje`);
  const ok=ultimoColetor&&ultimoColetor.ultimo_sucesso,idade=ok?now-ms(ultimoColetor.ultimo_sucesso):null;
